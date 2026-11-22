@@ -1,21 +1,21 @@
-package cs451.beb;
+package cs451.urb;
 
 import java.util.concurrent.atomic.AtomicIntegerArray;
 
-import cs451.perfectlinks.PerfectLink;
+import cs451.beb.BestEffortBroadcast;
 import cs451.perfectlinks.PermitListener;
 
 final class RelayCursors implements PermitListener {
     private final int numHosts;
-    private final PerfectLink link;
+    private final BestEffortBroadcast beb;
     private final int[][] nextToSend;
     private final int[] availableUpTo;
     private final int[] roundRobinOrigin;
     private final AtomicIntegerArray dirty;
 
-    RelayCursors(int numHosts, PerfectLink link) {
+    RelayCursors(int numHosts, BestEffortBroadcast beb) {
         this.numHosts = numHosts;
-        this.link = link;
+        this.beb = beb;
         this.nextToSend = new int[numHosts + 1][numHosts + 1];
         this.availableUpTo = new int[numHosts + 1];
         this.roundRobinOrigin = new int[numHosts + 1];
@@ -26,7 +26,7 @@ final class RelayCursors implements PermitListener {
                 nextToSend[dest][origin] = 1;
             }
         }
-        link.setPermitListener(this);
+        beb.setPermitListener(this);
     }
 
     void announce(int origin, int seq) {
@@ -74,7 +74,7 @@ final class RelayCursors implements PermitListener {
                 if (seq > availableUpTo[origin]) {
                     continue;
                 }
-                if (!link.trySend(dest, origin, seq, payloadFor(seq))) {
+                if (!beb.trySend(dest, origin, seq, payloadFor(seq))) {
                     roundRobinOrigin[dest] = nextOrigin(start);
                     return;
                 }
