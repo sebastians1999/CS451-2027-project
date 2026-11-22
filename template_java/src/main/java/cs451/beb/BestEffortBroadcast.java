@@ -13,6 +13,7 @@ public final class BestEffortBroadcast implements Deliverer {
     private final List<Host> hosts;
     private final Deliverer upper;
     private final PerfectLink pl;
+    private final RelayCursors relay;
 
     public BestEffortBroadcast(int myId, List<Host> hosts, LinkConfig config, Deliverer upper)
             throws SocketException {
@@ -20,6 +21,7 @@ public final class BestEffortBroadcast implements Deliverer {
         this.hosts = hosts;
         this.upper = upper;
         this.pl = new PerfectLink(myId, hosts, config, this);
+        this.relay = new RelayCursors(hosts.size(), pl);
     }
 
     public void broadcast(int seq, int payload) throws InterruptedException {
@@ -33,6 +35,18 @@ public final class BestEffortBroadcast implements Deliverer {
             // thread sends anything still sitting in the batch.
             pl.send(host.getId(), origin, seq, payload);
         }
+    }
+
+    public void announce(int origin, int seq) {
+        relay.announce(origin, seq);
+    }
+
+    public void drain() {
+        relay.drain();
+    }
+
+    public void drainDirty() {
+        relay.drainDirty();
     }
 
     @Override
