@@ -17,6 +17,7 @@ final class StubbornLink implements PacketHandler {
     private final Transport transport;
     private final Thread retransmitter;
     private volatile boolean running = true;
+    private volatile PermitListener permitListener;
 
     @SuppressWarnings("unchecked")
     StubbornLink(int myId, List<Host> hosts, LinkConfig config, PerfectLink upper) throws SocketException {
@@ -46,6 +47,22 @@ final class StubbornLink implements PacketHandler {
             flush(dest);
             window[dest].acquire();
         }
+        enqueue(dest, linkSeq, origin, seq, payload);
+    }
+
+    boolean tryAcquirePermit(int dest) {
+        if (!window[dest].tryAcquire()) {
+            flush(dest);
+            return window[dest].tryAcquire();
+        }
+        return true;
+    }
+
+    void setPermitListener(PermitListener listener) {
+        this.permitListener = listener;
+    }
+
+    void enqueue(int dest, int linkSeq, int origin, int seq, int payload) {
         // Must be in pending before it hits the wire, or an early ACK finds nothing to remove.
         Message message = new Message(linkSeq, origin, seq, payload);
         pending[dest].put(linkSeq, message);
@@ -91,6 +108,10 @@ final class StubbornLink implements PacketHandler {
         for (int linkSeq : linkSeqs) {
             if (pending[src].remove(linkSeq) != null) { // removes it AND checks it was there, if already have been removed it will return null
                 window[src].release();
+                PermitListener listener = permitListener;
+                if (listener != null) {
+                    listener.permitFreed(src);
+                }
             }
         }
     }

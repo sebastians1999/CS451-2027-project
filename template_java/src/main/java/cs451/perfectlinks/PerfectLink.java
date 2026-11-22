@@ -41,6 +41,19 @@ public final class PerfectLink {
         sl.send(dest, linkSeq, origin, seq, payload);
     }
 
+    public boolean trySend(int dest, int origin, int seq, int payload) {
+        if (!sl.tryAcquirePermit(dest)) {
+            return false;
+        }
+        int linkSeq = ++nextLinkSeq[dest];
+        sl.enqueue(dest, linkSeq, origin, seq, payload);
+        return true;
+    }
+
+    public void setPermitListener(PermitListener listener) {
+        sl.setPermitListener(listener);
+    }
+
     public void flush(int dest) {
         sl.flush(dest);
     }
