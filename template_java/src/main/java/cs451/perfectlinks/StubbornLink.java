@@ -1,6 +1,7 @@
 package cs451.perfectlinks;
 
 import java.net.SocketException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,7 +13,9 @@ final class StubbornLink implements PacketHandler {
     private final long timeoutMs;
     private final PerfectLink upper;
     private final ConcurrentHashMap<Integer, Message>[] pending; // keyed by link seq, so a relay cannot collide with our own seq
-    private final List<Message>[] batch;             // no lock: only the main thread calls send and flush
+    private final List<Message>[] batch;
+    private final ArrayDeque<Message>[] queue;
+    private final Object[] lock;
     private final Semaphore[] window;                //array otherwise a dead process (receiver) could take up all the slots, Semaphore for threadsafety
     private final Transport transport;
     private final Thread retransmitter;
@@ -25,11 +28,15 @@ final class StubbornLink implements PacketHandler {
         this.upper = upper;
         this.pending = new ConcurrentHashMap[numHosts + 1];
         this.batch = new ArrayList[numHosts + 1];
+        this.queue = new ArrayDeque[numHosts + 1];
+        this.lock = new Object[numHosts + 1];
         this.window = new Semaphore[numHosts + 1];
 
         for (int id = 1; id <= numHosts; id++) {
             pending[id] = new ConcurrentHashMap<>();
             batch[id] = new ArrayList<>(Transport.MAX_BATCH);
+            queue[id] = new ArrayDeque<>();
+            lock[id] = new Object();
             window[id] = new Semaphore(config.window);   //for memory safety
         }
 
@@ -41,21 +48,47 @@ final class StubbornLink implements PacketHandler {
         transport.start();
     }
 
-    void send(int dest, int linkSeq, int origin, int seq, int payload) throws InterruptedException {
-        if (!window[dest].tryAcquire()) {
-            flush(dest);
-            window[dest].acquire();
-        }
-        // Must be in pending before it hits the wire, or an early ACK finds nothing to remove.
+    void send(int dest, int linkSeq, int origin, int seq, int payload) {
         Message message = new Message(linkSeq, origin, seq, payload);
-        pending[dest].put(linkSeq, message);
-        batch[dest].add(message);
-        if (batch[dest].size() == Transport.MAX_BATCH) {
-            flush(dest);
+        synchronized (lock[dest]) {
+            ArrayDeque<Message> waiting = queue[dest];
+            if (waiting.isEmpty() && window[dest].tryAcquire()) {
+                admit(dest, message);
+            } else {
+                if (waiting.isEmpty()) {
+                    flushUnlocked(dest);
+                }
+                waiting.addLast(message);
+                drain(dest);
+            }
         }
     }
 
     void flush(int dest) {
+        synchronized (lock[dest]) {
+            flushUnlocked(dest);
+        }
+    }
+
+    private void admit(int dest, Message message) {
+        pending[dest].put(message.linkSeq, message);
+        batch[dest].add(message);
+        if (batch[dest].size() == Transport.MAX_BATCH) {
+            flushUnlocked(dest);
+        }
+    }
+
+    private void drain(int dest) {
+        ArrayDeque<Message> waiting = queue[dest];
+        while (!waiting.isEmpty() && window[dest].tryAcquire()) {
+            admit(dest, waiting.removeFirst());
+        }
+        if (!waiting.isEmpty()) {
+            flushUnlocked(dest);
+        }
+    }
+
+    private void flushUnlocked(int dest) {
         List<Message> buf = batch[dest];
         if (buf.isEmpty()) {
             return;
@@ -92,6 +125,10 @@ final class StubbornLink implements PacketHandler {
             if (pending[src].remove(linkSeq) != null) { // removes it AND checks it was there, if already have been removed it will return null
                 window[src].release();
             }
+        }
+        synchronized (lock[src]) {
+            drain(src);
+            flushUnlocked(src);
         }
     }
 

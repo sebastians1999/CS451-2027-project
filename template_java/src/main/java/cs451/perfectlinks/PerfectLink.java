@@ -31,11 +31,11 @@ public final class PerfectLink {
         this.sl = new StubbornLink(myId, hosts, config, this);
     }
 
-    public void send(int dest, int seq, int payload) throws InterruptedException {
+    public void send(int dest, int seq, int payload) {
         send(dest, myId, seq, payload);
     }
 
-    public void send(int dest, int origin, int seq, int payload) throws InterruptedException {
+    public void send(int dest, int origin, int seq, int payload) {
         // Taken before the window can block, then always passed down, so this exact seq is what gets sent.
         int linkSeq = ++nextLinkSeq[dest];
         sl.send(dest, linkSeq, origin, seq, payload);

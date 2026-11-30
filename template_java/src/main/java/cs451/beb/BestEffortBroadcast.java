@@ -22,11 +22,11 @@ public final class BestEffortBroadcast implements Deliverer {
         this.pl = new PerfectLink(myId, hosts, config, this);
     }
 
-    public void broadcast(int seq, int payload) throws InterruptedException {
+    public void broadcast(int seq, int payload) {
         broadcast(myId, seq, payload);
     }
 
-    public void broadcast(int origin, int seq, int payload) throws InterruptedException {
+    public void broadcast(int origin, int seq, int payload) {
         for (Host host : hosts) {
             // Self is included: a send to our own id is a normal datagram.
             // No flush: the stubborn link batches up to 8, and its retransmit
