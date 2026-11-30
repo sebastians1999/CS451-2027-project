@@ -1,5 +1,6 @@
 **/.DS_Store
 .cursor/
 example/output/stress-perfect/
+example/output/stress-fifo/
 *.zip
 !submissions/**/*.zip
