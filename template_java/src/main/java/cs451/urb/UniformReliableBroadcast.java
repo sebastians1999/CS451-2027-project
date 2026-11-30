@@ -97,4 +97,8 @@ public final class UniformReliableBroadcast implements Deliverer {
     private boolean isMajority(BitSet acks) {
         return acks.cardinality() * 2 > n;
     }
+
+    public void stop() {
+        beb.stop();
+    }
 }

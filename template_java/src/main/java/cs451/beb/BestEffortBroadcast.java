@@ -35,6 +35,10 @@ public final class BestEffortBroadcast implements Deliverer {
         }
     }
 
+    public void stop() {
+        pl.stop();
+    }
+
     @Override
     public boolean deliver(int relayer, int origin, int seq, int payload) {
         return upper.deliver(relayer, origin, seq, payload);

@@ -10,6 +10,7 @@ import java.util.function.IntSupplier;
 
 import cs451.perfectlinks.LinkConfig;
 import cs451.perfectlinks.PerfectLink;
+import cs451.urb.UniformReliableBroadcast;
 
 public class Main {
 
@@ -17,6 +18,7 @@ public class Main {
     private static final int DEFAULT_WINDOW = 16;
 
     private static volatile PerfectLink pl;
+    private static volatile UniformReliableBroadcast urb;
     private static volatile OutputLog log;
 
     private static void handleSignal() {
@@ -24,6 +26,9 @@ public class Main {
         System.out.println("Immediately stopping network packet processing.");
         if (pl != null) {
             pl.stop();
+        }
+        if (urb != null) {
+            urb.stop();
         }
 
         //write/flush output file if necessary
@@ -75,11 +80,15 @@ public class Main {
         System.out.println("Doing some initialization\n");
 
         int m;
-        int receiverId;
+        int receiverId = 0;
+        boolean fifo;
         try {
-            int[] config = readPerfectLinksConfig(parser.config());
+            int[] config = readConfig(parser.config());
             m = config[0];
-            receiverId = config[1];
+            fifo = config.length == 1;
+            if (!fifo) {
+                receiverId = config[1];
+            }
             LinkConfig linkConfig = new LinkConfig(
                     envOrDefault("WINDOW", DEFAULT_WINDOW),
                     envOrDefault("TIMEOUT_MS", () -> {
@@ -89,10 +98,15 @@ public class Main {
                     }));
             System.out.println("Link config: " + linkConfig + "\n");
             log = new OutputLog(parser.output());
-            pl = new PerfectLink(parser.myId(), parser.hosts(), linkConfig, (relayer, origin, seq, payload) -> {
-                log.delivered(origin, seq);
-                return true;
-            });
+            if (fifo) {
+                urb = new UniformReliableBroadcast(parser.myId(), parser.hosts(), linkConfig,
+                        (origin, seq) -> log.delivered(origin, seq));
+            } else {
+                pl = new PerfectLink(parser.myId(), parser.hosts(), linkConfig, (relayer, origin, seq, payload) -> {
+                    log.delivered(origin, seq);
+                    return true;
+                });
+            }
         } catch (IOException | RuntimeException e) {
             System.err.println("Initialization failed: " + e);
             System.exit(1);
@@ -101,7 +115,14 @@ public class Main {
 
         System.out.println("Broadcasting and delivering messages...\n");
 
-        if (parser.myId() != receiverId) {
+        if (fifo) {
+            int seq = 0;
+            while (seq < m) {
+                seq++;
+                log.sent(seq);
+                urb.broadcast(seq, seq);
+            }
+        } else if (parser.myId() != receiverId) {
             int seq = 0;
             while (seq < m) {
                 seq++;
@@ -130,10 +151,16 @@ public class Main {
         return value == null ? defaultValue.getAsInt() : Integer.parseInt(value.trim());
     }
 
-    // Remember: config line: "m i" = messages per sender, receiver id
-    private static int[] readPerfectLinksConfig(String path) throws IOException {
+    private static int[] readConfig(String path) throws IOException {
         try (BufferedReader reader = new BufferedReader(new FileReader(path))) {
-            String[] parts = reader.readLine().trim().split(" ");
+            String line = reader.readLine();
+            if (line == null) {
+                throw new IOException("config is empty");
+            }
+            String[] parts = line.trim().split(" ");
+            if (parts.length == 1) {
+                return new int[] { Integer.parseInt(parts[0]) };
+            }
             return new int[] { Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) };
         }
     }
