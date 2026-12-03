@@ -12,10 +12,11 @@ import cs451.beb.BestEffortBroadcast;
 import cs451.perfectlinks.LinkConfig;
 
 public final class UniformReliableBroadcast implements Deliverer {
-    private static final int WINDOW = 1024;
+    private static final int DEFAULT_WINDOW = 1024;
 
     private final int myId;
     private final int n;
+    private final int window;
     private final FifoDeliverer upper;
     private final int[] base;
     private final List<HashMap<Integer, BitSet>> slots;
@@ -26,6 +27,7 @@ public final class UniformReliableBroadcast implements Deliverer {
         synchronized (this) {
             this.myId = myId;
             this.n = hosts.size();
+            this.window = readWindow();
             this.upper = upper;
             this.base = new int[n + 1]; //next sequence to deliver for origin o
             this.slots = new ArrayList<>(n + 1); //list indexed by origin, holds the ids of processes that have relayed the message to us. Each entry is a map seq -> BitSet
@@ -35,8 +37,21 @@ public final class UniformReliableBroadcast implements Deliverer {
             for (int id = 1; id <= n; id++) { 
                 base[id] = 1;
             }
+            System.out.println("URB window: " + window);
             this.beb = new BestEffortBroadcast(myId, hosts, config, this);
         }
+    }
+
+    private static int readWindow() {
+        String raw = System.getenv("URB_WINDOW");
+        if (raw == null || raw.trim().isEmpty()) {
+            return DEFAULT_WINDOW;
+        }
+        int value = Integer.parseInt(raw.trim());
+        if (value < 1) {
+            throw new IllegalArgumentException("URB_WINDOW must be >= 1, got " + value);
+        }
+        return value;
     }
 
     @Override
@@ -45,7 +60,7 @@ public final class UniformReliableBroadcast implements Deliverer {
         if (seq < baseSeq) { //already delivered
             return true;
         }
-        if (seq - baseSeq >= WINDOW) { //no room, reject and let the process retransmit later
+        if (seq - baseSeq >= window) { //no room, reject and let the process retransmit later
             return false;
         }
         accept(relayer, origin, seq, payload);
@@ -53,7 +68,7 @@ public final class UniformReliableBroadcast implements Deliverer {
     }
 
     public synchronized void broadcast(int seq, int payload) throws InterruptedException {
-        while (seq - base[myId] >= WINDOW) { //check moving window
+        while (seq - base[myId] >= window) { //check moving window
             wait();
         }
         if (seq < base[myId]) {
