@@ -306,17 +306,15 @@ def output_sizes(run_dir: str, n: int):
     return largest, total, over
 
 
-def run_validator(run_dir: str, output_sum: int):
+def run_validator(run_dir: str):
     started = time.perf_counter()
-    if output_sum > OUTPUT_LIMIT:
-        return "skipped-large", 0, "", time.perf_counter() - started
     validator = os.path.join(SCRIPT_DIR, "validate_fifo.py")
     try:
         result = subprocess.run(
             [sys.executable, validator, run_dir],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=90,
+            timeout=180,
             text=True,
         )
     except subprocess.TimeoutExpired as exc:
@@ -669,7 +667,7 @@ def execute_run(point: Point, settings: Settings) -> dict:
         try:
             delivered, sent_total, finished, score_error = score_counts(run_dir, point.n, point.m)
             largest, total, over = output_sizes(run_dir, point.n)
-            check, check_errors, check_first, check_s = run_validator(run_dir, total)
+            check, check_errors, check_first, check_s = run_validator(run_dir)
         except Exception as exc:
             row["error"] = join_errors(row["error"], "score: {}".format(exc))
         else:
