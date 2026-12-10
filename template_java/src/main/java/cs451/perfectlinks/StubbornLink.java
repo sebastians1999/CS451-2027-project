@@ -14,7 +14,8 @@ final class StubbornLink implements PacketHandler {
     private final PerfectLink upper;
     private final ConcurrentHashMap<Integer, Message>[] pending; // keyed by link seq, so a relay cannot collide with our own seq
     private final List<Message>[] batch;
-    private final ArrayDeque<Message>[] queue;
+    private final ArrayDeque<Message>[] queue;   // shared templates with linkSeq 0; the link seq is stamped when a message enters the window
+    private final int[] nextLinkSeq;             // per destination, guarded by lock[dest]; first value handed out is 1
     private final Object[] lock;
     private final Semaphore[] window;                //array otherwise a dead process (receiver) could take up all the slots, Semaphore for threadsafety
     private final Transport transport;
@@ -29,6 +30,7 @@ final class StubbornLink implements PacketHandler {
         this.pending = new ConcurrentHashMap[numHosts + 1];
         this.batch = new ArrayList[numHosts + 1];
         this.queue = new ArrayDeque[numHosts + 1];
+        this.nextLinkSeq = new int[numHosts + 1];
         this.lock = new Object[numHosts + 1];
         this.window = new Semaphore[numHosts + 1];
 
@@ -48,8 +50,19 @@ final class StubbornLink implements PacketHandler {
         transport.start();
     }
 
-    void send(int dest, int linkSeq, int origin, int seq, int payload) {
-        Message message = new Message(linkSeq, origin, seq, payload);
+    void send(int dest, int origin, int seq, int payload) {
+        enqueue(dest, new Message(0, origin, seq, payload));
+    }
+
+    // One template is shared by every destination's queue instead of one copy per destination.
+    void announce(int origin, int seq, int payload) {
+        Message template = new Message(0, origin, seq, payload);
+        for (int dest = 1; dest < lock.length; dest++) {
+            enqueue(dest, template);
+        }
+    }
+
+    private void enqueue(int dest, Message message) {
         synchronized (lock[dest]) {
             ArrayDeque<Message> waiting = queue[dest];
             if (waiting.isEmpty() && window[dest].tryAcquire()) {
@@ -70,7 +83,8 @@ final class StubbornLink implements PacketHandler {
         }
     }
 
-    private void admit(int dest, Message message) {
+    private void admit(int dest, Message template) {
+        Message message = new Message(++nextLinkSeq[dest], template.origin, template.seq, template.payload);
         pending[dest].put(message.linkSeq, message);
         batch[dest].add(message);
         if (batch[dest].size() == Transport.MAX_BATCH) {

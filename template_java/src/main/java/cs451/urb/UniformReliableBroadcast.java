@@ -12,7 +12,9 @@ import cs451.beb.BestEffortBroadcast;
 import cs451.perfectlinks.LinkConfig;
 
 public final class UniformReliableBroadcast implements Deliverer {
-    private static final int WINDOW = 1024;
+    // Sweeps over static windows (64-4096) and over exponential, linear and plateau decays in n (n=5-35, 2 cores / 4 GiB)
+    // found no formula clearly better than a constant; larger windows mostly cost memory.
+    private static final int WINDOW = 128;
 
     private final int myId;
     private final int n;
