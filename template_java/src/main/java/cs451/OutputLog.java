@@ -4,7 +4,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
-// One per process. All methods are synchronized so a line is always appended whole,
+// one per process. All methods are synchronized so a line is always appended whole,
 // and the shutdown hook's close() can never write half a line or interleave with an append.
 final class OutputLog {
     private static final int BUFFER_SIZE = 1 << 16;
@@ -19,7 +19,7 @@ final class OutputLog {
         this.out = new FileOutputStream(path);
     }
 
-    // Call before the message goes on the wire, so a crash never leaves a "d" without its "b".
+    // call before the message goes on the wire, so a crash never leaves a "d" without its "b".
     synchronized void sent(int seq) {
         if (closed) {
             return;
@@ -44,7 +44,7 @@ final class OutputLog {
         buffer[length++] = '\n';
     }
 
-    // After this, sent() and delivered() are ignored: events after shutdown must not be logged.
+    // after this, sent() and delivered() are ignored: events after shutdown must not be logged.
     synchronized void close() {
         if (closed) {
             return;
