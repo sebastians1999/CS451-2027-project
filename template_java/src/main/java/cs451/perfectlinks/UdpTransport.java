@@ -38,29 +38,44 @@ final class UdpTransport implements Transport {
         this.socket = new DatagramSocket(addresses[myId].getPort());
     }
 
+    // Sends come from several threads (broadcaster, receiver via ACK-triggered drains, retransmitter), so each keeps its own buffer.
+    private static final class SendBuffer {
+        final byte[] bytes = new byte[MAX_DATA_SIZE];
+        final ByteBuffer buf = ByteBuffer.wrap(bytes);
+        final DatagramPacket packet = new DatagramPacket(bytes, bytes.length);
+    }
+
+    private final ThreadLocal<SendBuffer> sendBuffer = ThreadLocal.withInitial(SendBuffer::new);
+
     @Override
     public void sendData(int dest, List<Message> batch) {
-        ByteBuffer buf = ByteBuffer.allocate(HEADER_SIZE + batch.size() * DATA_ENTRY_SIZE);
+        SendBuffer out = sendBuffer.get();
+        ByteBuffer buf = out.buf;
+        buf.clear();
         buf.put(DATA).put((byte) myId).put((byte) batch.size());
         for (Message message : batch) {
             buf.putInt(message.linkSeq).put((byte) message.origin).putInt(message.seq).putInt(message.payload);
         }
-        send(dest, buf.array());
+        send(dest, out, buf.position());
     }
 
     @Override
     public void sendAck(int dest, int[] linkSeqs) {
-        ByteBuffer buf = ByteBuffer.allocate(HEADER_SIZE + linkSeqs.length * 4);
+        SendBuffer out = sendBuffer.get();
+        ByteBuffer buf = out.buf;
+        buf.clear();
         buf.put(ACK).put((byte) myId).put((byte) linkSeqs.length);
         for (int linkSeq : linkSeqs) {
             buf.putInt(linkSeq);
         }
-        send(dest, buf.array());
+        send(dest, out, buf.position());
     }
 
-    private void send(int dest, byte[] bytes) {
+    private void send(int dest, SendBuffer out, int length) {
         try {
-            socket.send(new DatagramPacket(bytes, bytes.length, addresses[dest]));
+            out.packet.setData(out.bytes, 0, length);
+            out.packet.setSocketAddress(addresses[dest]);
+            socket.send(out.packet);
         } catch (IOException e) {
             // socket closed during shutdown, or a transient error: the stubborn link retransmits anyway
         }

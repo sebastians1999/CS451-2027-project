@@ -14,7 +14,6 @@ public final class PerfectLink {
     // Only the receive thread touches these, so they need no synchronization.
     private final int[] contiguousUpTo;
     private final List<HashSet<Integer>> outOfOrder;   // indexed by host id; index 0 unused
-    private final int[] nextLinkSeq;                    // per destination; first value handed out is 1
     private final StubbornLink sl;
 
     public PerfectLink(int myId, List<Host> hosts, LinkConfig config, Deliverer upper) throws SocketException {
@@ -23,7 +22,6 @@ public final class PerfectLink {
         this.upper = upper;
         this.contiguousUpTo = new int[numHosts + 1];
         this.outOfOrder = new ArrayList<>(numHosts + 1);
-        this.nextLinkSeq = new int[numHosts + 1];
         for (int id = 0; id <= numHosts; id++) {
             outOfOrder.add(new HashSet<>());
         }
@@ -36,9 +34,11 @@ public final class PerfectLink {
     }
 
     public void send(int dest, int origin, int seq, int payload) {
-        // Taken before the window can block, then always passed down, so this exact seq is what gets sent.
-        int linkSeq = ++nextLinkSeq[dest];
-        sl.send(dest, linkSeq, origin, seq, payload);
+        sl.send(dest, origin, seq, payload);
+    }
+
+    public void announce(int origin, int seq, int payload) {
+        sl.announce(origin, seq, payload);
     }
 
     public void flush(int dest) {
