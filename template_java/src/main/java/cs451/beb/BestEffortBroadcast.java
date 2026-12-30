@@ -31,6 +31,10 @@ public final class BestEffortBroadcast implements Deliverer {
         pl.announce(origin, seq, payload);
     }
 
+    public void send(int dest, int seq, byte[] payload) {
+        pl.send(dest, seq, payload);
+    }
+
     public void stop() {
         pl.stop();
     }
