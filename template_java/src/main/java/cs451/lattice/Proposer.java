@@ -1,7 +1,7 @@
 package cs451.lattice;
 
+import java.util.BitSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -13,24 +13,26 @@ final class Proposer {
     private static final int MAX_ACTIVE_SLOTS = 64;
 
     private static final class Proposal {
-        final Set<Integer> proposedValue;
+        final BitSet proposedValue;
         int proposalNumber = 0;
         int ackCount = 0;
         int nackCount = 0;
 
-        Proposal(Set<Integer> initialValue) {
-            this.proposedValue = new HashSet<>(initialValue);
+        Proposal(BitSet initialValue) {
+            this.proposedValue = initialValue;
         }
     }
 
     private final BestEffortBroadcast beb;
+    private final ValueIndex index;
     private final int majority;
     private final int distinctValues;
     private final DecisionListener listener;
     private final Map<Integer, Proposal> active = new HashMap<>();
 
-    Proposer(BestEffortBroadcast beb, int n, int distinctValues, DecisionListener listener) {
+    Proposer(BestEffortBroadcast beb, ValueIndex index, int n, int distinctValues, DecisionListener listener) {
         this.beb = beb;
+        this.index = index;
         this.majority = n / 2 + 1;
         this.distinctValues = distinctValues;
         this.listener = listener;
@@ -40,7 +42,7 @@ final class Proposer {
         while (active.size() >= MAX_ACTIVE_SLOTS) {
             wait();
         }
-        Proposal proposal = new Proposal(initialValue);
+        Proposal proposal = new Proposal(index.toBits(initialValue));
         active.put(slot, proposal);
         if (hasAllValues(proposal)) {      //as soon as we reach the # of distinct values we can stop (set cannot grow bigger)
             decide(slot, proposal);
@@ -58,12 +60,12 @@ final class Proposer {
         retryOrDecide(slot, proposal);
     }
 
-    synchronized void onNack(int slot, int proposalNumber, Set<Integer> acceptedValue) {
+    synchronized void onNack(int slot, int proposalNumber, BitSet missing) {
         Proposal proposal = active.get(slot);
         if (proposal == null || proposalNumber != proposal.proposalNumber) {
             return;
         }
-        proposal.proposedValue.addAll(acceptedValue);
+        proposal.proposedValue.or(missing);
         proposal.nackCount++;
         retryOrDecide(slot, proposal);
     }
@@ -79,19 +81,19 @@ final class Proposer {
     }
 
     private boolean hasAllValues(Proposal proposal) {
-        return proposal.proposedValue.size() == distinctValues;
+        return proposal.proposedValue.cardinality() == distinctValues;
     }
 
     private void decide(int slot, Proposal proposal) {
         active.remove(slot);
         notifyAll(); //wakes up main thread again (only 64 slots at a time)
-        listener.decide(slot, proposal.proposedValue); //report results up (goes into main)
+        listener.decide(slot, index.toValues(proposal.proposedValue)); //report results up (goes into main)
     }
 
     private void broadcastProposal(int slot, Proposal proposal) {
         proposal.proposalNumber++;
         proposal.ackCount = 0;
         proposal.nackCount = 0;
-        beb.broadcast(slot, LatticeMessage.proposal(proposal.proposalNumber, proposal.proposedValue).encode());
+        beb.broadcast(slot, LatticeMessage.proposal(proposal.proposalNumber, proposal.proposedValue).encode(index));
     }
 }

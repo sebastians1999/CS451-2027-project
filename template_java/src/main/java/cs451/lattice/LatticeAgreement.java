@@ -10,6 +10,7 @@ import cs451.beb.BestEffortBroadcast;
 import cs451.perfectlinks.LinkConfig;
 
 public final class LatticeAgreement implements Deliverer {
+    private final ValueIndex index;
     private final BestEffortBroadcast beb;
     private final Acceptor acceptor;
     private final Proposer proposer;
@@ -17,9 +18,10 @@ public final class LatticeAgreement implements Deliverer {
 
     public LatticeAgreement(int myId, List<Host> hosts, int distinctValues, LinkConfig config,
             DecisionListener listener) throws SocketException {
+        this.index = new ValueIndex(distinctValues);
         this.beb = new BestEffortBroadcast(myId, hosts, config, this);
-        this.acceptor = new Acceptor(beb);
-        this.proposer = new Proposer(beb, hosts.size(), distinctValues, listener);
+        this.acceptor = new Acceptor(beb, index);
+        this.proposer = new Proposer(beb, index, hosts.size(), distinctValues, listener);
         this.ready = true;
     }
 
@@ -32,7 +34,7 @@ public final class LatticeAgreement implements Deliverer {
         if (!ready) {
             return false;
         }
-        LatticeMessage message = LatticeMessage.decode(payload);
+        LatticeMessage message = LatticeMessage.decode(payload, index);
         switch (message.kind) {
             case LatticeMessage.PROPOSAL:
                 acceptor.onProposal(sender, slot, message.proposalNumber, message.values);

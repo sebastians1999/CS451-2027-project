@@ -1,8 +1,7 @@
 package cs451.lattice;
 
 import java.nio.ByteBuffer;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.BitSet;
 
 final class LatticeMessage {
     static final byte PROPOSAL = 0;
@@ -12,43 +11,37 @@ final class LatticeMessage {
 
     final byte kind;
     final int proposalNumber;
-    final Set<Integer> values;
+    final BitSet values;
 
-    private LatticeMessage(byte kind, int proposalNumber, Set<Integer> values) {
+    private LatticeMessage(byte kind, int proposalNumber, BitSet values) {
         this.kind = kind;
         this.proposalNumber = proposalNumber;
         this.values = values;
     }
 
-    static LatticeMessage proposal(int proposalNumber, Set<Integer> values) {
+    static LatticeMessage proposal(int proposalNumber, BitSet values) {
         return new LatticeMessage(PROPOSAL, proposalNumber, values);
     }
 
     static LatticeMessage ack(int proposalNumber) {
-        return new LatticeMessage(ACK, proposalNumber, Set.of());
+        return new LatticeMessage(ACK, proposalNumber, new BitSet(0));
     }
 
-    static LatticeMessage nack(int proposalNumber, Set<Integer> values) {
+    static LatticeMessage nack(int proposalNumber, BitSet values) {
         return new LatticeMessage(NACK, proposalNumber, values);
     }
 
-    byte[] encode() {
-        ByteBuffer buf = ByteBuffer.allocate(HEADER_SIZE + values.size() * Integer.BYTES);
+    byte[] encode(ValueIndex index) {
+        ByteBuffer buf = ByteBuffer.allocate(HEADER_SIZE + values.cardinality() * Integer.BYTES);
         buf.put(kind).putInt(proposalNumber);
-        for (int value : values) {
-            buf.putInt(value);
-        }
+        index.write(values, buf);
         return buf.array();
     }
 
-    static LatticeMessage decode(byte[] payload) {
+    static LatticeMessage decode(byte[] payload, ValueIndex index) {
         ByteBuffer buf = ByteBuffer.wrap(payload);
         byte kind = buf.get();
         int proposalNumber = buf.getInt();
-        Set<Integer> values = new HashSet<>();
-        while (buf.hasRemaining()) {
-            values.add(buf.getInt());
-        }
-        return new LatticeMessage(kind, proposalNumber, values);
+        return new LatticeMessage(kind, proposalNumber, index.read(buf));
     }
 }

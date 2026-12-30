@@ -3,7 +3,6 @@ package cs451;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.Set;
 
 // one per process. All methods are synchronized so a line is always appended whole,
 // and the shutdown hook's close() can never write half a line or interleave with an append.
@@ -46,11 +45,11 @@ final class OutputLog {
         buffer[length++] = '\n';
     }
 
-    synchronized void decided(Set<Integer> decision) {
+    synchronized void decided(int[] decision) {
         if (closed) {
             return;
         }
-        makeRoom(decision.size() * MAX_VALUE);
+        makeRoom(decision.length * MAX_VALUE);
         for (int value : decision) {
             putInt(value);
             buffer[length++] = ' ';
