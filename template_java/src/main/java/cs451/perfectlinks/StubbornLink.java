@@ -50,12 +50,12 @@ final class StubbornLink implements PacketHandler {
         transport.start();
     }
 
-    void send(int dest, int origin, int seq, int payload) {
+    void send(int dest, int origin, int seq, byte[] payload) {
         enqueue(dest, new Message(0, origin, seq, payload));
     }
 
     // One template is shared by every destination's queue instead of one copy per destination.
-    void announce(int origin, int seq, int payload) {
+    void announce(int origin, int seq, byte[] payload) {
         Message template = new Message(0, origin, seq, payload);
         for (int dest = 1; dest < lock.length; dest++) {
             enqueue(dest, template);
@@ -63,6 +63,9 @@ final class StubbornLink implements PacketHandler {
     }
 
     private void enqueue(int dest, Message message) {
+        if (message.payload.length > Transport.MAX_PAYLOAD) {
+            throw new IllegalArgumentException("payload of " + message.payload.length + " bytes exceeds " + Transport.MAX_PAYLOAD);
+        }
         synchronized (lock[dest]) {
             ArrayDeque<Message> waiting = queue[dest];
             if (waiting.isEmpty() && window[dest].tryAcquire()) {

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.util.function.IntSupplier;
 
 import cs451.perfectlinks.LinkConfig;
@@ -120,14 +121,14 @@ public class Main {
             while (seq < m) {
                 seq++;
                 log.sent(seq);
-                urb.broadcast(seq, seq);
+                urb.broadcast(seq, encodeInt(seq));
             }
         } else if (parser.myId() != receiverId) {
             int seq = 0;
             while (seq < m) {
                 seq++;
                 log.sent(seq);
-                pl.send(receiverId, seq, seq);
+                pl.send(receiverId, seq, encodeInt(seq));
             }
             // A full batch is sent inside send. This sends a shorter tail immediately.
             pl.flush(receiverId);
@@ -139,6 +140,10 @@ public class Main {
             // Sleep for 1 hour
             Thread.sleep(60 * 60 * 1000);
         }
+    }
+
+    private static byte[] encodeInt(int value) {
+        return ByteBuffer.allocate(Integer.BYTES).putInt(value).array();
     }
 
     private static int envOrDefault(String name, int defaultValue) {

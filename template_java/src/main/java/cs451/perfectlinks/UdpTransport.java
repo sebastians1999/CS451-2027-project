@@ -12,7 +12,7 @@ import java.util.List;
 import cs451.Host;
 
 // Packet layout, big-endian:
-//   DATA: [type:1][senderId:1][count:1][(linkSeq:4, origin:1, seq:4, payload:4) x count]
+//   DATA: [type:1][senderId:1][count:1][(linkSeq:4, origin:1, seq:4, length:2, payload:length) x count]
 //   ACK:  [type:1][senderId:1][count:1][linkSeq:4 x count]
 // count is 1..Transport.MAX_BATCH. senderId and origin fit in 1 byte because the project caps processes at 128 (§2.1).
 // More than 255 processes would silently corrupt the id: widen the field first.
@@ -20,8 +20,8 @@ final class UdpTransport implements Transport {
     private static final byte DATA = 0;
     private static final byte ACK = 1;
     private static final int HEADER_SIZE = 3;
-    private static final int DATA_ENTRY_SIZE = 13; // linkSeq 4 + origin 1 + seq 4 + payload 4
-    private static final int MAX_DATA_SIZE = HEADER_SIZE + Transport.MAX_BATCH * DATA_ENTRY_SIZE;
+    private static final int ENTRY_HEADER_SIZE = 11; // linkSeq 4 + origin 1 + seq 4 + length 2
+    private static final int MAX_DATA_SIZE = HEADER_SIZE + Transport.MAX_BATCH * (ENTRY_HEADER_SIZE + Transport.MAX_PAYLOAD);
 
     private final int myId;
     private final DatagramSocket socket;
@@ -54,7 +54,8 @@ final class UdpTransport implements Transport {
         buf.clear();
         buf.put(DATA).put((byte) myId).put((byte) batch.size());
         for (Message message : batch) {
-            buf.putInt(message.linkSeq).put((byte) message.origin).putInt(message.seq).putInt(message.payload);
+            buf.putInt(message.linkSeq).put((byte) message.origin).putInt(message.seq);
+            buf.putShort((short) message.payload.length).put(message.payload);
         }
         send(dest, out, buf.position());
     }
@@ -108,16 +109,9 @@ final class UdpTransport implements Transport {
                 continue;
             }
             if (type == DATA) { //callback on stubborn link
-                if (buf.remaining() < count * DATA_ENTRY_SIZE) {
+                List<Message> batch = readBatch(buf, count);
+                if (batch == null) {
                     continue;
-                }
-                List<Message> batch = new ArrayList<>(count);
-                for (int i = 0; i < count; i++) {
-                    int linkSeq = buf.getInt();
-                    int origin = buf.get() & 0xFF;
-                    int seq = buf.getInt();
-                    int payload = buf.getInt();
-                    batch.add(new Message(linkSeq, origin, seq, payload));
                 }
                 upper.onData(src, batch);
             } else if (type == ACK) {
@@ -131,6 +125,26 @@ final class UdpTransport implements Transport {
                 upper.onAck(src, linkSeqs);
             }
         }
+    }
+
+    private static List<Message> readBatch(ByteBuffer buf, int count) {
+        List<Message> batch = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            if (buf.remaining() < ENTRY_HEADER_SIZE) {
+                return null;
+            }
+            int linkSeq = buf.getInt();
+            int origin = buf.get() & 0xFF;
+            int seq = buf.getInt();
+            int length = buf.getShort() & 0xFFFF;
+            if (buf.remaining() < length) {
+                return null;
+            }
+            byte[] payload = new byte[length];
+            buf.get(payload);
+            batch.add(new Message(linkSeq, origin, seq, payload));
+        }
+        return batch;
     }
 
     @Override

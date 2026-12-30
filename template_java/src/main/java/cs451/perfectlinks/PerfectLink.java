@@ -29,15 +29,15 @@ public final class PerfectLink {
         this.sl = new StubbornLink(myId, hosts, config, this);
     }
 
-    public void send(int dest, int seq, int payload) {
+    public void send(int dest, int seq, byte[] payload) {
         send(dest, myId, seq, payload);
     }
 
-    public void send(int dest, int origin, int seq, int payload) {
+    public void send(int dest, int origin, int seq, byte[] payload) {
         sl.send(dest, origin, seq, payload);
     }
 
-    public void announce(int origin, int seq, int payload) {
+    public void announce(int origin, int seq, byte[] payload) {
         sl.announce(origin, seq, payload);
     }
 
@@ -46,7 +46,7 @@ public final class PerfectLink {
     }
 
     // Dedup is on (relayer, linkSeq). The link seq is not passed upward.
-    boolean deliver(int relayer, int linkSeq, int origin, int seq, int payload) {
+    boolean deliver(int relayer, int linkSeq, int origin, int seq, byte[] payload) {
         if (alreadyDelivered(relayer, linkSeq)) {
             return true; // duplicate still has to be acked, or the sender retransmits forever
         }

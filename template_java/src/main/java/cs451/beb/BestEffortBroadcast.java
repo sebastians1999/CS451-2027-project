@@ -20,11 +20,11 @@ public final class BestEffortBroadcast implements Deliverer {
         this.pl = new PerfectLink(myId, hosts, config, this);
     }
 
-    public void broadcast(int seq, int payload) {
+    public void broadcast(int seq, byte[] payload) {
         broadcast(myId, seq, payload);
     }
 
-    public void broadcast(int origin, int seq, int payload) {
+    public void broadcast(int origin, int seq, byte[] payload) {
         // Self is included: a send to our own id is a normal datagram.
         // No flush: the stubborn link batches up to 8, and its retransmit
         // thread sends anything still sitting in the batch.
@@ -36,7 +36,7 @@ public final class BestEffortBroadcast implements Deliverer {
     }
 
     @Override
-    public boolean deliver(int relayer, int origin, int seq, int payload) {
+    public boolean deliver(int relayer, int origin, int seq, byte[] payload) {
         return upper.deliver(relayer, origin, seq, payload);
     }
 }

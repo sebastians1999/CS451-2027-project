@@ -42,7 +42,7 @@ public final class UniformReliableBroadcast implements Deliverer {
     }
 
     @Override
-    public synchronized boolean deliver(int relayer, int origin, int seq, int payload) {
+    public synchronized boolean deliver(int relayer, int origin, int seq, byte[] payload) {
         int baseSeq = base[origin];
         if (seq < baseSeq) { //already delivered
             return true;
@@ -54,7 +54,7 @@ public final class UniformReliableBroadcast implements Deliverer {
         return true;
     }
 
-    public synchronized void broadcast(int seq, int payload) throws InterruptedException {
+    public synchronized void broadcast(int seq, byte[] payload) throws InterruptedException {
         while (seq - base[myId] >= WINDOW) { //check moving window
             wait();
         }
@@ -64,7 +64,7 @@ public final class UniformReliableBroadcast implements Deliverer {
         accept(myId, myId, seq, payload);
     }
 
-    private void accept(int relayer, int origin, int seq, int payload) {
+    private void accept(int relayer, int origin, int seq, byte[] payload) {
         HashMap<Integer, BitSet> originSlots = slots.get(origin);
         BitSet acks = originSlots.get(seq);
         if (acks == null) {    //create a new bit set per sequence that we broadcast to keep track who ack the message
