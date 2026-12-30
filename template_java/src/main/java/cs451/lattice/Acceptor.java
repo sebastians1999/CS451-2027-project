@@ -6,6 +6,7 @@ import java.util.Map;
 
 import cs451.beb.BestEffortBroadcast;
 
+// synchronized: the receive thread handles proposals from others, but our own proposals also come from the main thread.
 final class Acceptor {
     private final BestEffortBroadcast beb;
     private final ValueIndex index;
@@ -21,7 +22,7 @@ final class Acceptor {
         this.decidedUpTo = new int[n + 1];
     }
 
-    void onDecidedUpTo(int process, int slot) {
+    synchronized void onDecidedUpTo(int process, int slot) {
         if (slot <= decidedUpTo[process]) {
             return;
         }
@@ -36,7 +37,14 @@ final class Acceptor {
         }
     }
 
-    void onProposal(int proposer, int slot, int proposalNumber, BitSet proposedValue) {
+    // Our own proposal takes over everything we have accepted so far, so our own acceptor can always ack it.
+    synchronized void acceptOwn(int slot, BitSet proposedValue) {
+        BitSet acceptedValue = acceptedValues.computeIfAbsent(slot, s -> index.emptySet());
+        proposedValue.or(acceptedValue);
+        acceptedValue.or(proposedValue);
+    }
+
+    synchronized void onProposal(int proposer, int slot, int proposalNumber, BitSet proposedValue) {
         if (slot <= deletedUpTo) {   // late copy: the proposer has already decided this slot
             return;
         }

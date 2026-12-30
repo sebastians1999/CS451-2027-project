@@ -19,6 +19,7 @@ public class Main {
 
     // Submitted defaults; env vars WINDOW / TIMEOUT_MS override them for local tuning only.
     private static final int DEFAULT_WINDOW = 16;
+    private static final int GC_INTERVAL_MS = 5000;
 
     private static volatile PerfectLink pl;
     private static volatile UniformReliableBroadcast urb;
@@ -101,6 +102,10 @@ public class Main {
             LinkConfig linkConfig = new LinkConfig(
                     envOrDefault("WINDOW", DEFAULT_WINDOW),
                     envOrDefault("TIMEOUT_MS", () -> {
+                        if (lattice) {
+                            // More processes share the same CPU, so replies take longer.
+                            return Math.max(100, 10 * parser.hosts().size());
+                        }
                         // One host is the receiver; every other host sends.
                         int senders = parser.hosts().size() - 1;
                         return Math.max(4, (int) Math.round(1.2 * senders * 16 * 0.136));
@@ -113,6 +118,7 @@ public class Main {
             } else if (lattice) {
                 la = new LatticeAgreement(parser.myId(), parser.hosts(), config[2], linkConfig,
                         new OrderedDecisions(log));
+                startMemoryCleanup();
             } else {
                 pl = new PerfectLink(parser.myId(), parser.hosts(), linkConfig, (relayer, origin, seq, payload) -> {
                     log.delivered(origin, seq);
@@ -162,6 +168,23 @@ public class Main {
             // Sleep for 1 hour
             Thread.sleep(60 * 60 * 1000);
         }
+    }
+
+    // The JVM keeps memory it no longer needs, which starves the other processes on the same machine.
+    // A full collection every few seconds gives it back.
+    private static void startMemoryCleanup() {
+        Thread cleaner = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(GC_INTERVAL_MS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                System.gc();
+            }
+        }, "memory-cleanup");
+        cleaner.setDaemon(true);
+        cleaner.start();
     }
 
     private static byte[] encodeInt(int value) {

@@ -10,7 +10,7 @@ import cs451.perfectlinks.Message;
 // synchronized: the main thread (propose) and the receive thread (onAck, onNack) share the active map,
 // so only one of them may use it at a time. wait() and notifyAll() also require holding this lock.
 final class Proposer {
-    private static final int MAX_ACTIVE_SLOTS = 64;
+    private static final int MAX_ACTIVE_SLOTS = 32;
 
     private static final class Proposal {
         final BitSet proposedValue;
@@ -31,6 +31,7 @@ final class Proposer {
     }
 
     private final BestEffortBroadcast beb;
+    private final Acceptor acceptor;
     private final ValueIndex index;
     private final int majority;
     private final int distinctValues;
@@ -39,8 +40,10 @@ final class Proposer {
     private int lastProposedSlot = 0;
     private volatile int decidedUpTo = 0;   // no gaps: every slot up to this one is decided
 
-    Proposer(BestEffortBroadcast beb, ValueIndex index, int n, int distinctValues, DecisionListener listener) {
+    Proposer(BestEffortBroadcast beb, Acceptor acceptor, ValueIndex index, int n, int distinctValues,
+            DecisionListener listener) {
         this.beb = beb;
+        this.acceptor = acceptor;
         this.index = index;
         this.majority = n / 2 + 1;
         this.distinctValues = distinctValues;
@@ -102,16 +105,21 @@ final class Proposer {
         active.remove(slot);
         proposal.cancelBroadcast();
         decidedUpTo = active.isEmpty() ? lastProposedSlot : active.firstKey() - 1;
-        notifyAll(); //wakes up main thread again (only 64 slots at a time)
+        notifyAll(); //wakes up main thread again (only 32 slots at a time)
         listener.decide(slot, index.toValues(proposal.proposedValue)); //report results up (goes into main)
     }
 
     private void broadcastProposal(int slot, Proposal proposal) {
         proposal.cancelBroadcast();
         proposal.proposalNumber++;
-        proposal.ackCount = 0;
         proposal.nackCount = 0;
-        proposal.broadcast = beb.broadcast(slot,
+        acceptor.acceptOwn(slot, proposal.proposedValue);
+        proposal.ackCount = 1;      //our own acceptor
+        if (hasAllValues(proposal) || proposal.ackCount >= majority) {
+            decide(slot, proposal);
+            return;
+        }
+        proposal.broadcast = beb.broadcastToOthers(slot,
                 LatticeMessage.proposal(decidedUpTo, proposal.proposalNumber, proposal.proposedValue).encode(index));
     }
 }

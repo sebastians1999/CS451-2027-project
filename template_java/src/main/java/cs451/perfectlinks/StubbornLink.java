@@ -11,6 +11,7 @@ import cs451.Host;
 
 final class StubbornLink implements PacketHandler {
     private static final int MIN_CLEANUP_SIZE = 256;
+    private static final int FLUSH_MS = 2;       // a packet that is not full waits at most this long for more messages
 
     private final long timeoutMs;
     private final PerfectLink upper;
@@ -60,10 +61,13 @@ final class StubbornLink implements PacketHandler {
     }
 
     // One template is shared by every destination's queue instead of one copy per destination.
-    Message announce(int origin, int seq, byte[] payload) {
+    // skip: this destination gets no copy, 0 for none.
+    Message announce(int origin, int seq, byte[] payload, int skip) {
         Message template = new Message(0, origin, seq, payload);
         for (int dest = 1; dest < lock.length; dest++) {
-            enqueue(dest, template);
+            if (dest != skip) {
+                enqueue(dest, template);
+            }
         }
         return template;
     }
@@ -77,9 +81,6 @@ final class StubbornLink implements PacketHandler {
             if (waiting.isEmpty() && window[dest].tryAcquire()) {
                 admit(dest, message);
             } else {
-                if (waiting.isEmpty()) {
-                    flushUnlocked(dest);
-                }
                 waiting.addLast(message);
                 if (waiting.size() >= cleanupSize[dest]) {
                     waiting.removeIf(Message::isCancelled);
@@ -115,9 +116,6 @@ final class StubbornLink implements PacketHandler {
             } else {
                 break;
             }
-        }
-        if (!waiting.isEmpty()) {
-            flushUnlocked(dest);
         }
     }
 
@@ -161,30 +159,41 @@ final class StubbornLink implements PacketHandler {
         }
         synchronized (lock[src]) {
             drain(src);
-            flushUnlocked(src);
         }
     }
 
     private void retransmitLoop() {
-        List<Message> chunk = new ArrayList<>(Transport.MAX_BATCH);
+        long timeoutNanos = timeoutMs * 1_000_000;
+        long lastResend = System.nanoTime();
         while (running) {
             try {
-                Thread.sleep(timeoutMs);
+                Thread.sleep(Math.min(FLUSH_MS, timeoutMs));
             } catch (InterruptedException e) {
                 return;
             }
             for (int dest = 1; dest < pending.length; dest++) {
-                for (Message message : pending[dest].values()) {
-                    chunk.add(message);
-                    if (chunk.size() == Transport.MAX_BATCH) {
-                        transport.sendData(dest, chunk);
-                        chunk.clear();
-                    }
-                }
-                if (!chunk.isEmpty()) {
+                flush(dest);
+            }
+            if (System.nanoTime() - lastResend >= timeoutNanos) {
+                resendPending();
+                lastResend = System.nanoTime();
+            }
+        }
+    }
+
+    private void resendPending() {
+        List<Message> chunk = new ArrayList<>(Transport.MAX_BATCH);
+        for (int dest = 1; dest < pending.length; dest++) {
+            for (Message message : pending[dest].values()) {
+                chunk.add(message);
+                if (chunk.size() == Transport.MAX_BATCH) {
                     transport.sendData(dest, chunk);
                     chunk.clear();
                 }
+            }
+            if (!chunk.isEmpty()) {
+                transport.sendData(dest, chunk);
+                chunk.clear();
             }
         }
     }

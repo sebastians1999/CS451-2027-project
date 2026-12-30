@@ -23,7 +23,7 @@ public final class LatticeAgreement implements Deliverer {
         this.index = new ValueIndex(distinctValues);
         this.beb = new BestEffortBroadcast(myId, hosts, config, this);
         this.acceptor = new Acceptor(beb, index, myId, hosts.size());
-        this.proposer = new Proposer(beb, index, hosts.size(), distinctValues, listener);
+        this.proposer = new Proposer(beb, acceptor, index, hosts.size(), distinctValues, listener);
         this.ready = true;
     }
 
