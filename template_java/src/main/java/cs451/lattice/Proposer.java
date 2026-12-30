@@ -1,9 +1,8 @@
 package cs451.lattice;
 
 import java.util.BitSet;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import cs451.beb.BestEffortBroadcast;
 
@@ -28,7 +27,9 @@ final class Proposer {
     private final int majority;
     private final int distinctValues;
     private final DecisionListener listener;
-    private final Map<Integer, Proposal> active = new HashMap<>();
+    private final TreeMap<Integer, Proposal> active = new TreeMap<>();
+    private int lastProposedSlot = 0;
+    private volatile int decidedUpTo = 0;   // no gaps: every slot up to this one is decided
 
     Proposer(BestEffortBroadcast beb, ValueIndex index, int n, int distinctValues, DecisionListener listener) {
         this.beb = beb;
@@ -44,6 +45,7 @@ final class Proposer {
         }
         Proposal proposal = new Proposal(index.toBits(initialValue));
         active.put(slot, proposal);
+        lastProposedSlot = slot;
         if (hasAllValues(proposal)) {      //as soon as we reach the # of distinct values we can stop (set cannot grow bigger)
             decide(slot, proposal);
         } else {
@@ -70,6 +72,10 @@ final class Proposer {
         retryOrDecide(slot, proposal);
     }
 
+    int decidedUpTo() {
+        return decidedUpTo;
+    }
+
     private void retryOrDecide(int slot, Proposal proposal) {
         if (hasAllValues(proposal)) {
             decide(slot, proposal);
@@ -86,6 +92,7 @@ final class Proposer {
 
     private void decide(int slot, Proposal proposal) {
         active.remove(slot);
+        decidedUpTo = active.isEmpty() ? lastProposedSlot : active.firstKey() - 1;
         notifyAll(); //wakes up main thread again (only 64 slots at a time)
         listener.decide(slot, index.toValues(proposal.proposedValue)); //report results up (goes into main)
     }
@@ -94,6 +101,7 @@ final class Proposer {
         proposal.proposalNumber++;
         proposal.ackCount = 0;
         proposal.nackCount = 0;
-        beb.broadcast(slot, LatticeMessage.proposal(proposal.proposalNumber, proposal.proposedValue).encode(index));
+        beb.broadcast(slot, LatticeMessage.proposal(decidedUpTo, proposal.proposalNumber, proposal.proposedValue)
+                .encode(index));
     }
 }
