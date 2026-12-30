@@ -42,7 +42,7 @@ final class Proposer {
         }
         Proposal proposal = new Proposal(initialValue);
         active.put(slot, proposal);
-        if (hasAllValues(proposal)) {
+        if (hasAllValues(proposal)) {      //as soon as we reach the # of distinct values we can stop (set cannot grow bigger)
             decide(slot, proposal);
         } else {
             broadcastProposal(slot, proposal);
