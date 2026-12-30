@@ -5,6 +5,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import cs451.beb.BestEffortBroadcast;
+import cs451.perfectlinks.Message;
 
 // synchronized: the main thread (propose) and the receive thread (onAck, onNack) share the active map,
 // so only one of them may use it at a time. wait() and notifyAll() also require holding this lock.
@@ -16,9 +17,16 @@ final class Proposer {
         int proposalNumber = 0;
         int ackCount = 0;
         int nackCount = 0;
+        Message broadcast = null;
 
         Proposal(BitSet initialValue) {
             this.proposedValue = initialValue;
+        }
+
+        void cancelBroadcast() {
+            if (broadcast != null) {
+                broadcast.cancel();
+            }
         }
     }
 
@@ -92,16 +100,18 @@ final class Proposer {
 
     private void decide(int slot, Proposal proposal) {
         active.remove(slot);
+        proposal.cancelBroadcast();
         decidedUpTo = active.isEmpty() ? lastProposedSlot : active.firstKey() - 1;
         notifyAll(); //wakes up main thread again (only 64 slots at a time)
         listener.decide(slot, index.toValues(proposal.proposedValue)); //report results up (goes into main)
     }
 
     private void broadcastProposal(int slot, Proposal proposal) {
+        proposal.cancelBroadcast();
         proposal.proposalNumber++;
         proposal.ackCount = 0;
         proposal.nackCount = 0;
-        beb.broadcast(slot, LatticeMessage.proposal(decidedUpTo, proposal.proposalNumber, proposal.proposedValue)
-                .encode(index));
+        proposal.broadcast = beb.broadcast(slot,
+                LatticeMessage.proposal(decidedUpTo, proposal.proposalNumber, proposal.proposedValue).encode(index));
     }
 }

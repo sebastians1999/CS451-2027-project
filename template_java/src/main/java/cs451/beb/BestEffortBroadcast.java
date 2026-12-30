@@ -6,6 +6,7 @@ import java.util.List;
 import cs451.Deliverer;
 import cs451.Host;
 import cs451.perfectlinks.LinkConfig;
+import cs451.perfectlinks.Message;
 import cs451.perfectlinks.PerfectLink;
 
 public final class BestEffortBroadcast implements Deliverer {
@@ -20,15 +21,15 @@ public final class BestEffortBroadcast implements Deliverer {
         this.pl = new PerfectLink(myId, hosts, config, this);
     }
 
-    public void broadcast(int seq, byte[] payload) {
-        broadcast(myId, seq, payload);
+    public Message broadcast(int seq, byte[] payload) {
+        return broadcast(myId, seq, payload);
     }
 
-    public void broadcast(int origin, int seq, byte[] payload) {
+    public Message broadcast(int origin, int seq, byte[] payload) {
         // Self is included: a send to our own id is a normal datagram.
         // No flush: the stubborn link batches up to 8, and its retransmit
         // thread sends anything still sitting in the batch.
-        pl.announce(origin, seq, payload);
+        return pl.announce(origin, seq, payload);
     }
 
     public void send(int dest, int seq, byte[] payload) {

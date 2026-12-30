@@ -37,8 +37,8 @@ public final class PerfectLink {
         sl.send(dest, origin, seq, payload);
     }
 
-    public void announce(int origin, int seq, byte[] payload) {
-        sl.announce(origin, seq, payload);
+    public Message announce(int origin, int seq, byte[] payload) {
+        return sl.announce(origin, seq, payload);
     }
 
     public void flush(int dest) {

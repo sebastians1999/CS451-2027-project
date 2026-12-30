@@ -10,11 +10,14 @@ import java.util.concurrent.Semaphore;
 import cs451.Host;
 
 final class StubbornLink implements PacketHandler {
+    private static final int MIN_CLEANUP_SIZE = 256;
+
     private final long timeoutMs;
     private final PerfectLink upper;
     private final ConcurrentHashMap<Integer, Message>[] pending; // keyed by link seq, so a relay cannot collide with our own seq
     private final List<Message>[] batch;
     private final ArrayDeque<Message>[] queue;   // shared templates with linkSeq 0; the link seq is stamped when a message enters the window
+    private final int[] cleanupSize;             // queue length at which cancelled messages are removed, guarded by lock[dest]
     private final int[] nextLinkSeq;             // per destination, guarded by lock[dest]; first value handed out is 1
     private final Object[] lock;
     private final Semaphore[] window;                //array otherwise a dead process (receiver) could take up all the slots, Semaphore for threadsafety
@@ -30,6 +33,7 @@ final class StubbornLink implements PacketHandler {
         this.pending = new ConcurrentHashMap[numHosts + 1];
         this.batch = new ArrayList[numHosts + 1];
         this.queue = new ArrayDeque[numHosts + 1];
+        this.cleanupSize = new int[numHosts + 1];
         this.nextLinkSeq = new int[numHosts + 1];
         this.lock = new Object[numHosts + 1];
         this.window = new Semaphore[numHosts + 1];
@@ -38,6 +42,7 @@ final class StubbornLink implements PacketHandler {
             pending[id] = new ConcurrentHashMap<>();
             batch[id] = new ArrayList<>(Transport.MAX_BATCH);
             queue[id] = new ArrayDeque<>();
+            cleanupSize[id] = MIN_CLEANUP_SIZE;
             lock[id] = new Object();
             window[id] = new Semaphore(config.window);   //for memory safety
         }
@@ -55,11 +60,12 @@ final class StubbornLink implements PacketHandler {
     }
 
     // One template is shared by every destination's queue instead of one copy per destination.
-    void announce(int origin, int seq, byte[] payload) {
+    Message announce(int origin, int seq, byte[] payload) {
         Message template = new Message(0, origin, seq, payload);
         for (int dest = 1; dest < lock.length; dest++) {
             enqueue(dest, template);
         }
+        return template;
     }
 
     private void enqueue(int dest, Message message) {
@@ -75,6 +81,10 @@ final class StubbornLink implements PacketHandler {
                     flushUnlocked(dest);
                 }
                 waiting.addLast(message);
+                if (waiting.size() >= cleanupSize[dest]) {
+                    waiting.removeIf(Message::isCancelled);
+                    cleanupSize[dest] = Math.max(MIN_CLEANUP_SIZE, 2 * waiting.size());
+                }
                 drain(dest);
             }
         }
@@ -97,8 +107,14 @@ final class StubbornLink implements PacketHandler {
 
     private void drain(int dest) {
         ArrayDeque<Message> waiting = queue[dest];
-        while (!waiting.isEmpty() && window[dest].tryAcquire()) {
-            admit(dest, waiting.removeFirst());
+        while (!waiting.isEmpty()) {
+            if (waiting.peekFirst().isCancelled()) {
+                waiting.removeFirst();
+            } else if (window[dest].tryAcquire()) {
+                admit(dest, waiting.removeFirst());
+            } else {
+                break;
+            }
         }
         if (!waiting.isEmpty()) {
             flushUnlocked(dest);
