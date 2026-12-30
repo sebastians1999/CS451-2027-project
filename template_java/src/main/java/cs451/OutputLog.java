@@ -3,12 +3,14 @@ package cs451;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Set;
 
 // one per process. All methods are synchronized so a line is always appended whole,
 // and the shutdown hook's close() can never write half a line or interleave with an append.
 final class OutputLog {
     private static final int BUFFER_SIZE = 1 << 16;
     private static final int MAX_LINE = 2 + 10 + 1 + 10 + 1;   // "d " + src + ' ' + seq + '\n'
+    private static final int MAX_VALUE = 10 + 1;               // digits + separator
 
     private final OutputStream out;
     private final byte[] buffer = new byte[BUFFER_SIZE];
@@ -24,7 +26,7 @@ final class OutputLog {
         if (closed) {
             return;
         }
-        makeRoom();
+        makeRoom(MAX_LINE);
         buffer[length++] = 'b';
         buffer[length++] = ' ';
         putInt(seq);
@@ -35,7 +37,7 @@ final class OutputLog {
         if (closed) {
             return;
         }
-        makeRoom();
+        makeRoom(MAX_LINE);
         buffer[length++] = 'd';
         buffer[length++] = ' ';
         putInt(src);
@@ -44,7 +46,19 @@ final class OutputLog {
         buffer[length++] = '\n';
     }
 
-    // after this, sent() and delivered() are ignored: events after shutdown must not be logged.
+    synchronized void decided(Set<Integer> decision) {
+        if (closed) {
+            return;
+        }
+        makeRoom(decision.size() * MAX_VALUE);
+        for (int value : decision) {
+            putInt(value);
+            buffer[length++] = ' ';
+        }
+        buffer[length - 1] = '\n';
+    }
+
+    // after this, sent(), delivered() and decided() are ignored: events after shutdown must not be logged.
     synchronized void close() {
         if (closed) {
             return;
@@ -58,8 +72,8 @@ final class OutputLog {
         }
     }
 
-    private void makeRoom() {
-        if (BUFFER_SIZE - length >= MAX_LINE) {
+    private void makeRoom(int needed) {
+        if (BUFFER_SIZE - length >= needed) {
             return;
         }
         try {

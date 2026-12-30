@@ -2,5 +2,6 @@
 .cursor/
 example/output/stress-perfect/
 example/output/stress-fifo/
+example/output/stress-agreement/
 *.zip
 !submissions/**/*.zip

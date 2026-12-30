@@ -7,8 +7,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.Socket;
 import java.nio.ByteBuffer;
+import java.util.Set;
 import java.util.function.IntSupplier;
 
+import cs451.lattice.LatticeAgreement;
 import cs451.perfectlinks.LinkConfig;
 import cs451.perfectlinks.PerfectLink;
 import cs451.urb.UniformReliableBroadcast;
@@ -20,6 +22,7 @@ public class Main {
 
     private static volatile PerfectLink pl;
     private static volatile UniformReliableBroadcast urb;
+    private static volatile LatticeAgreement la;
     private static volatile OutputLog log;
 
     private static void handleSignal() {
@@ -30,6 +33,9 @@ public class Main {
         }
         if (urb != null) {
             urb.stop();
+        }
+        if (la != null) {
+            la.stop();
         }
 
         //write/flush output file if necessary
@@ -83,11 +89,13 @@ public class Main {
         int m;
         int receiverId = 0;
         boolean fifo;
+        boolean lattice;
         try {
             int[] config = readConfig(parser.config());
             m = config[0];
             fifo = config.length == 1;
-            if (!fifo) {
+            lattice = config.length == 3;
+            if (!fifo && !lattice) {
                 receiverId = config[1];
             }
             LinkConfig linkConfig = new LinkConfig(
@@ -102,6 +110,8 @@ public class Main {
             if (fifo) {
                 urb = new UniformReliableBroadcast(parser.myId(), parser.hosts(), linkConfig,
                         (origin, seq) -> log.delivered(origin, seq));
+            } else if (lattice) {
+                la = new LatticeAgreement(parser.myId(), parser.hosts(), linkConfig, new OrderedDecisions(log));
             } else {
                 pl = new PerfectLink(parser.myId(), parser.hosts(), linkConfig, (relayer, origin, seq, payload) -> {
                     log.delivered(origin, seq);
@@ -122,6 +132,17 @@ public class Main {
                 seq++;
                 log.sent(seq);
                 urb.broadcast(seq, encodeInt(seq));
+            }
+        } else if (lattice) {
+            try (ProposalReader proposals = new ProposalReader(parser.config())) {
+                int slot = 0;
+                Set<Integer> proposal;
+                while (slot < m && (proposal = proposals.next()) != null) {
+                    slot++;
+                    la.propose(slot, proposal);
+                }
+            } catch (IOException e) {
+                System.err.println("Reading proposals failed: " + e);
             }
         } else if (parser.myId() != receiverId) {
             int seq = 0;
@@ -163,10 +184,11 @@ public class Main {
                 throw new IOException("config is empty");
             }
             String[] parts = line.trim().split(" ");
-            if (parts.length == 1) {
-                return new int[] { Integer.parseInt(parts[0]) };
+            int[] config = new int[parts.length];
+            for (int i = 0; i < parts.length; i++) {
+                config[i] = (int) Math.min(Long.parseLong(parts[i]), Integer.MAX_VALUE);
             }
-            return new int[] { Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) };
+            return config;
         }
     }
 }
