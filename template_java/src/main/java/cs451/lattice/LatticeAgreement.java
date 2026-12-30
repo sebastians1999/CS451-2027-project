@@ -15,11 +15,11 @@ public final class LatticeAgreement implements Deliverer {
     private final Proposer proposer;
     private volatile boolean ready = false;
 
-    public LatticeAgreement(int myId, List<Host> hosts, LinkConfig config, DecisionListener listener)
-            throws SocketException {
+    public LatticeAgreement(int myId, List<Host> hosts, int distinctValues, LinkConfig config,
+            DecisionListener listener) throws SocketException {
         this.beb = new BestEffortBroadcast(myId, hosts, config, this);
         this.acceptor = new Acceptor(beb);
-        this.proposer = new Proposer(beb, hosts.size(), listener);
+        this.proposer = new Proposer(beb, hosts.size(), distinctValues, listener);
         this.ready = true;
     }
 

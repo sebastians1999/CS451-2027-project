@@ -111,7 +111,8 @@ public class Main {
                 urb = new UniformReliableBroadcast(parser.myId(), parser.hosts(), linkConfig,
                         (origin, seq) -> log.delivered(origin, seq));
             } else if (lattice) {
-                la = new LatticeAgreement(parser.myId(), parser.hosts(), linkConfig, new OrderedDecisions(log));
+                la = new LatticeAgreement(parser.myId(), parser.hosts(), config[2], linkConfig,
+                        new OrderedDecisions(log));
             } else {
                 pl = new PerfectLink(parser.myId(), parser.hosts(), linkConfig, (relayer, origin, seq, payload) -> {
                     log.delivered(origin, seq);

@@ -25,12 +25,14 @@ final class Proposer {
 
     private final BestEffortBroadcast beb;
     private final int majority;
+    private final int distinctValues;
     private final DecisionListener listener;
     private final Map<Integer, Proposal> active = new HashMap<>();
 
-    Proposer(BestEffortBroadcast beb, int n, DecisionListener listener) {
+    Proposer(BestEffortBroadcast beb, int n, int distinctValues, DecisionListener listener) {
         this.beb = beb;
         this.majority = n / 2 + 1;
+        this.distinctValues = distinctValues;
         this.listener = listener;
     }
 
@@ -40,7 +42,11 @@ final class Proposer {
         }
         Proposal proposal = new Proposal(initialValue);
         active.put(slot, proposal);
-        broadcastProposal(slot, proposal);
+        if (hasAllValues(proposal)) {
+            decide(slot, proposal);
+        } else {
+            broadcastProposal(slot, proposal);
+        }
     }
 
     synchronized void onAck(int slot, int proposalNumber) {
@@ -63,13 +69,23 @@ final class Proposer {
     }
 
     private void retryOrDecide(int slot, Proposal proposal) {
-        if (proposal.nackCount > 0 && proposal.ackCount + proposal.nackCount >= majority) {
+        if (hasAllValues(proposal)) {
+            decide(slot, proposal);
+        } else if (proposal.nackCount > 0 && proposal.ackCount + proposal.nackCount >= majority) {
             broadcastProposal(slot, proposal);          //retry with a bigger set
         } else if (proposal.ackCount >= majority) {
-            active.remove(slot);
-            notifyAll(); //wakes up main thread again (only 64 slots at a time)
-            listener.decide(slot, proposal.proposedValue); //report results up (goes into main)
+            decide(slot, proposal);
         }
+    }
+
+    private boolean hasAllValues(Proposal proposal) {
+        return proposal.proposedValue.size() == distinctValues;
+    }
+
+    private void decide(int slot, Proposal proposal) {
+        active.remove(slot);
+        notifyAll(); //wakes up main thread again (only 64 slots at a time)
+        listener.decide(slot, proposal.proposedValue); //report results up (goes into main)
     }
 
     private void broadcastProposal(int slot, Proposal proposal) {
